@@ -1,39 +1,75 @@
-import express from "express";
-import dotenv from "dotenv";
+import "dotenv/config";
+import http from "http";
 import mongoose from "mongoose";
-import cors from "cors";
+import app from "./app.js";
+import cors from 'cors';
 
-dotenv.config();
+const normalizePort = val => {
+  const port = parseInt(val, 10);
+  if (Number.isNaN(port)) return val;
+  if (port >= 0) return port;
+  return false;
+};
 
-const app = express();
+const port = normalizePort(process.env.PORT || "3000");
+app.set("port", port);
 
-// MIDDLEWARES
-app.use(cors()); // Permet au frontend de communiquer avec le backend
-app.use(express.json()); // Parse les données JSON
+const server = http.createServer(app);
 
-// CONNEXION MONGODB
-mongoose
-  .connect(process.env.MONGODB_URI)
-  .then(() => console.log("✅ MongoDB connecté"))
-  .catch((err) => console.error("❌ Erreur MongoDB:", err));
+app.use(cors({
+  origin: ['http://localhost:5173','http://localhost:3000','https://apianime.alwaysdata.net'],
+  credentials: true
+}));
 
-// ROUTE DE TEST
-app.get("/", (req, res) => {
-  res.json({
-    message: "🎮 API Échecs Mangas opérationnelle !",
-    endpoints: {
-      products: "/api/products",
-      universes: "/api/universes",
-      categories: "/api/categories",
-    },
-  });
+app.get('/health', (req, res) => {
+  return res.status(200).json({ success: true, status: 'ok' });
 });
 
-// ROUTES API (Sadio les développera)
-// import productRoutes from "./routes/products.js";
-// app.use("/api/products", productRoutes);
+const errorHandler = error => {
+  if (error.syscall !== "listen") throw error;
+  const address = server.address();
+  const bind = typeof address === "string" ? "pipe " + address : "port: " + port;
+  switch (error.code) {
+    case "EACCES":
+      console.error(bind + " requires elevated privileges.");
+      process.exit(1);
+    case "EADDRINUSE":
+      console.error(bind + " is already in use.");
+      process.exit(1);
+    default:
+      throw error;
+  }
+};
 
-const PORT = process.env.PORT || 5000;
-app.listen(PORT, () => {
-  console.log(`🚀 Serveur démarré sur http://localhost:${PORT}`);
+server.on("error", errorHandler);
+server.on("listening", () => {
+  const address = server.address();
+  const bind = typeof address === "string" ? "pipe " + address : "port " + port;
+  console.log("Listening on " + bind);
+});
+
+const MONGODB_URI = process.env.MONGODB_URI;
+if (!MONGODB_URI) {
+  console.error("❌ MONGODB_URI non défini dans .env");
+  process.exit(1);
+}
+
+mongoose
+  .connect(MONGODB_URI)
+  .then(() => {
+    console.log("✅ MongoDB connecté");
+    server.listen(port);
+  })
+  .catch(err => {
+    console.error("❌ Erreur MongoDB:", err.message);
+    process.exit(1);
+  });
+
+// graceful shutdown
+process.on("SIGINT", async () => {
+  try {
+    await mongoose.disconnect();
+  } finally {
+    process.exit(0);
+  }
 });
